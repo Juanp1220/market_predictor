@@ -1,155 +1,116 @@
 # Market Predictor
 
-A phone app for stocks, crypto and NBA games, backed by a Python machine-learning server.
+A personal analytics platform for **stocks, crypto and sports**. It's a phone app (React Native / Expo) backed by a Python machine-learning server. It makes predictions, shows how reliable they've been in the past, and explains the reasoning behind each one.
 
-| Tab | What it does |
+> Educational project. Nothing here is financial or betting advice.
+
+## What's in the app
+
+| Tab | What it shows |
 |---|---|
-| **Predict** | Type a ticker and get today's BUY / SELL / HOLD signal, the model's probability of an up day, a price chart, and a full backtest against buy-and-hold |
+| **Predict** | Search any stock, ETF or crypto by name or ticker. Get today's BUY / HOLD / SELL signal, the model's probability of an up day, a price chart, recent news with sentiment, and a full backtest against buy-and-hold |
 | **Watchlist** | Signals for all your tickers at once |
-| **Paper** | A fake-money account: manual buys and sells, and an **auto-trader** that runs the strategy across your watchlist |
-| **NBA** | Today's games with win probabilities, fair odds, a sportsbook-line value checker, power rankings, and the model's tested accuracy |
+| **Portfolio** | Track what you actually own (tracking only, no trading): value, daily change, gain/loss vs. your cost, each position's weight, and the model's current view on each holding |
+| **Sports** | Win probabilities, fair odds and power rankings for 20+ leagues, each with the model's tested accuracy |
+| **Settings** | Server address and connection test |
 
-**To run it on your phone, see [PHONE_APP_SETUP.md](PHONE_APP_SETUP.md).**
+**Alerts:** turn them on for any ticker. The server checks every 10 minutes and notifies you when a price moves more than your threshold, or when the model's signal changes (for example, HOLD → BUY).
 
-The rest of this README covers the trading engine underneath. It also works from the command line.
+### Sports covered
 
----
+- **Football:** NFL, College Football
+- **Basketball:** NBA, WNBA, Men's and Women's College Basketball
+- **Baseball:** MLB
+- **Hockey:** NHL
+- **Soccer:** Premier League, La Liga, Serie A, Bundesliga, Ligue 1, MLS, Liga MX, Champions League (with draw probabilities)
+- **Head-to-head:** ATP and WTA tennis, UFC
+- **Leaderboards:** PGA, LPGA, Formula 1, NASCAR (standings only, no win probabilities)
 
-A machine-learning trading system for stocks and crypto. It predicts whether tomorrow's close will be higher than today's. It then decides each day whether to **stay in the market or pull out to cash**, combining the model's confidence with stop-loss, take-profit and trailing-stop rules.
+## How the models work
 
-All results come from a **walk-forward backtest**: the model only ever sees data that would have existed at the moment it made each prediction. Every result is reported **after trading costs** and next to plain **buy-and-hold**.
+### Stocks and crypto
+- **Data:** daily prices from Yahoo Finance.
+- **20+ features:** momentum over 1 to 63 days, distance from the 10/20/50/200-day moving averages, RSI, MACD, Bollinger %B, volatility regime, volume z-score, candle shape and drawdown.
+- **Models:** gradient boosting (default), logistic regression and random forest (scikit-learn).
+- **Walk-forward training:** the model retrains every 21 trading days using past data only, so it behaves as it would have in real time.
+- **Signal:** BUY when the model leans up *and* the price is above its 200-day average; SELL when it leans down; otherwise HOLD. Every signal comes with a plain-English explanation.
 
-![Demo backtest on synthetic data](docs/demo_backtest.png)
-*Demo chart on synthetic prices (`python -m predictor demo`). Run it on real tickers to get real results.*
+### Backtesting (how reliable is the signal?)
+Every ticker can be backtested over roughly 10 years: what would have happened if you had followed the signal, **after trading costs**, compared with simply buying and holding. The report includes CAGR, Sharpe, Sortino, max drawdown, win rate and time in the market. The strategy rules include stop-loss, take-profit and trailing-stop exits.
 
----
+### Sports
+- **Elo ratings** for every team or player, rebuilt from about 18 months of ESPN results. They account for home advantage, margin of victory (where it makes sense) and partial resets between seasons.
+- **Soccer** gets a third outcome, the draw, calibrated to each league's real draw rate.
+- **Honest evaluation:** games are replayed in date order and each one is predicted *before* its result is used. The app shows the model's accuracy and log loss on these predictions.
+- **Odds tools:** fair odds from the model's probability, and the implied probability and expected value of any sportsbook line. It never places bets.
 
-## Features
+### News sentiment
+Headlines are tagged positive, negative or neutral using a finance word list (for example "beats" and "upgrade" vs. "miss" and "lawsuit"). It handles simple negation ("did not miss"). It's fast and transparent, but it can't read sarcasm or context.
 
-- **Data:** daily OHLCV from Yahoo Finance for any stock, ETF or crypto pair (`AAPL`, `SPY`, `BTC-USD`, `ETH-USD`), or from a CSV.
-- **20+ engineered features:** momentum over 1 to 63 days, distance from the 10/20/50/200-day moving averages, RSI, MACD histogram, Bollinger %B, volatility regime, volume z-score, candle shape and drawdown.
-- **Three models:** logistic regression, gradient boosting and random forest (scikit-learn).
-- **Walk-forward training:** the model retrains every 21 bars on past data only, so it imitates trading in real time.
-- **Exit logic** (the strategy is long or cash):
-  - **Model exit:** sell when P(up) drops below the exit threshold.
-  - **Stop-loss:** sell after a fixed % drop from the entry price.
-  - **Take-profit:** sell after a fixed % gain.
-  - **Trailing stop:** sell after a % drop from the highest close since entry.
-  - **Cooldown** after a stop-out, plus an optional 200-day trend filter on entries.
-- **Backtester:** fees and slippage, CAGR, Sharpe, Sortino, max drawdown, Calmar, win rate, time in market, a trade log CSV and an equity/drawdown chart.
-- **Paper trading:** a local simulated account, or the [Alpaca](https://alpaca.markets) paper API (fake money, real prices).
-- **Tests:** 26 pytest tests. These include **look-ahead-bias tests**, which change future prices and check that past predictions stay the same.
+## Avoiding look-ahead bias
 
-## Quick start
+Most "profitable" backtests online are wrong because the model accidentally trains on the future. This project guards against that:
 
-```bash
-git clone <your-repo-url> market-predictor
-cd market-predictor
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-
-python -m predictor demo                       # offline sanity check
-python -m predictor backtest SPY BTC-USD       # real data
-python -m pytest                               # run the tests
-```
-
-Charts and trade logs go to `results/`.
-
-## Commands
-
-| Command | What it does |
-|---|---|
-| `backtest AAPL BTC-USD` | Walk-forward backtest, printed report, chart and trade CSV for each ticker |
-| `compare SPY QQQ BTC-USD ETH-USD` | Runs every model on every ticker and saves `results/comparison.csv` |
-| `live BTC-USD` | One paper-trading step: retrain, predict today, buy/sell/hold in a local paper account |
-| `live AAPL --alpaca` | The same, but sends orders to your Alpaca **paper** account |
-| `demo` | Offline run on synthetic prices |
-
-Useful options: `--model {logreg,gbm,rf}`, `--entry 0.55`, `--exit 0.48`, `--stop-loss 0.05`, `--take-profit 0.15`, `--trailing-stop 0.08`, `--fee-bps 5`, `--slippage-bps 5`, `--start 2015-01-01`, `--no-trend-filter`. Pass `0` to turn off a stop. Run `python -m predictor backtest --help` for the full list.
-
-### Example output
-
-```
-=== BTC-USD | gbm | out-of-sample 2018-... to 2026-... ===
-Direction accuracy ..% (always-up baseline ..%), AUC ...
-                    Strategy  Buy & hold
-Total return            ...         ...
-CAGR                    ...         ...
-Max drawdown            ...         ...
-Sharpe                  ...         ...
-Trades .., win rate ..%, time in market ..%, costs 10 bps/side
-Exit reasons: model_exit .., trailing_stop .., stop_loss ..
-```
-
-## Paper trading every day
-
-The `live` command does a single step, so schedule it to run once a day after the market close.
-
-- **Local paper account:** state is saved in `state/`, starting with $10,000 (`--cash` to change).
-- **Alpaca paper account:** sign up for free, create *paper* API keys, then:
-
-  ```bash
-  export ALPACA_API_KEY=...        # Windows PowerShell: $env:ALPACA_API_KEY="..."
-  export ALPACA_SECRET_KEY=...
-  python -m predictor live AAPL --alpaca
-  ```
-
-- **Scheduling.** Example cron line for weekdays at 4:15 PM ET:
-
-  ```
-  15 16 * * 1-5  cd /path/to/market-predictor && .venv/bin/python -m predictor live SPY >> state/log.txt 2>&1
-  ```
-
-  Crypto trades every day, so use `* * *` for the day field. On Windows, use Task Scheduler.
-
-The broker code points only at Alpaca's paper endpoint on purpose.
-
-## How it avoids fooling itself
-
-Most "profitable" backtests online are wrong because of **look-ahead bias**: the model is trained on data from after the point where it is predicting. This project guards against that in four ways:
-
-1. **Point-in-time features.** Every feature on day *t* uses only prices up to the close of day *t*. A test multiplies all prices after day *T* by 3 and checks that no feature up to *T* changes.
-2. **Walk-forward predictions.** To predict day *t*, the model is trained only on rows whose outcome was already known. A second test changes the future and checks that earlier predictions are identical.
-3. **Realistic execution.** A decision at the close of day *t* only earns the return from *t* to *t+1*. Every buy and sell pays fees plus slippage.
-4. **A real benchmark.** Every result sits next to buy-and-hold over the same period. The `compare` command shows whether the model beats the "always up" baseline.
+1. **Point-in-time features.** Each day's features use only prices up to that day's close. A test multiplies every price after day *T* by 3 and checks that no feature up to *T* changes.
+2. **Walk-forward predictions.** A second test changes future prices and checks that earlier predictions stay identical.
+3. **Realistic execution.** A decision at today's close only earns tomorrow's return, and every trade pays fees and slippage.
+4. **A real benchmark.** Every result sits next to buy-and-hold over the same period.
 
 ## Honest limitations
 
-- **Daily price direction is close to a coin flip.** Expect accuracy in the 50 to 55% range. The value of the strategy usually comes from **cutting drawdowns** (sitting in cash during crashes), not from beating buy-and-hold's total return in a bull market.
-- Stops are checked on daily closes, so real intraday stops would fill at different prices.
-- Yahoo data has no survivorship-bias protection, and tuning thresholds on the same data you report on overfits. To avoid this, choose settings on an earlier period (`--end`) and report a later one (`--start`).
-- **This is an educational project, not financial advice.** Don't connect it to real money.
+- **Daily price direction is close to a coin flip.** Expect accuracy around 50 to 55%. The strategy's value usually comes from avoiding big drawdowns, not from beating buy-and-hold in a bull market.
+- Yahoo data has no survivorship-bias protection, and tuning settings on the same period you report overfits.
+- Sports Elo uses only results, not injuries, lineups or trades.
+- ESPN's data feed is unofficial and can change without notice.
 
-## NBA model
+## Running it
 
-- **Data:** five seasons of games from stats.nba.com (via `nba_api`), cached locally.
-- **Features:** computed before each tip-off from information available at that time: Elo rating difference (with home-court advantage and a margin-of-victory adjustment), rest days, back-to-backs, and the last 10 games' point margin and win rate.
-- **Model:** logistic regression, tested on a full season it never trained on, against two baselines: Elo alone, and "always pick the home team."
-- **Odds tools:** fair American odds from the model's probability, and the implied probability and expected value of a sportsbook line. It doesn't place bets.
+You need **Python 3.11+**, **Node.js (LTS)**, and the **Expo Go** app on your phone. Your phone and computer must be on the same Wi-Fi.
+
+**1. Start the server** (Windows shown; on Mac/Linux use `source .venv/bin/activate`):
+
+```
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python -m server
+```
+
+Note the **"Phone app server address"** it prints, such as `http://192.168.1.25:8000`, and keep the window open.
+
+**2. Start the app** in a second terminal:
+
+```
+cd PredictorApp
+npm install
+npx expo start
+```
+
+Scan the QR code with your phone (Camera on iPhone, Expo Go on Android). In **Settings**, enter the server address and tap **Save & test connection**.
+
+### Command line
+
+The prediction engine also runs without the app:
+
+```
+python -m predictor demo                       # offline run on synthetic prices
+python -m predictor backtest SPY BTC-USD       # walk-forward backtest on real data
+python -m predictor compare SPY QQQ BTC-USD    # every model on every ticker
+python -m pytest                               # run the tests
+```
 
 ## Project structure
 
 ```
-mobile/         React Native (Expo) phone app: App.js + src/screens/*
-server/         Starlette API server the app talks to (python -m server)
-sports/         NBA data loader, Elo + form model, odds math
-predictor/
-  data.py       Yahoo / CSV / synthetic price loading
-  features.py   technical indicators and the next-day target
-  model.py      classifiers, walk-forward prediction, accuracy and AUC
-  strategy.py   entry/exit rules (model, stop-loss, take-profit, trailing stop)
-  backtest.py   simulation, metrics, charts
-  broker.py     local paper broker and Alpaca paper REST client
-  live.py       one live trading step
-  cli.py        command-line interface
-tests/          26 pytest tests: look-ahead bias, strategy rules, NBA model, and the HTTP API end to end
+PredictorApp/   React Native (Expo) phone app: App.js, src/screens/*, alerts, news, search
+server/         Starlette API: market service, sports service, alerts, holdings
+predictor/      price data, features, models, walk-forward backtest, news sentiment
+sports/         ESPN data, league catalog, Elo model, NBA model, odds math
+tests/          pytest tests: look-ahead bias, strategy rules, alerts, sentiment, sports models
 ```
 
-## Resume bullets (edit to match your real results)
+## Tech
 
-- Built a full-stack mobile app (React Native/Expo + Python REST API) that serves machine-learning trading signals for stocks and crypto, backtests, a paper-trading account with an automated strategy, and NBA game win probabilities.
-- Designed a walk-forward backtesting engine with transaction-cost modeling and risk metrics (Sharpe, max drawdown), and verified it is free of look-ahead bias with automated pytest tests.
-- Built an NBA prediction model (Elo ratings + rest and recent-form features, logistic regression) and evaluated it on a held-out season against baselines (*X%* accuracy vs *Y%* for always picking the home team).
+Python, pandas, NumPy, scikit-learn, Starlette, uvicorn, REST APIs, React Native, Expo, JavaScript, pytest
 
-**Tech:** Python, pandas, scikit-learn, Starlette/uvicorn, REST APIs, React Native, Expo, JavaScript, pytest
+Sports data comes from ESPN. Price data comes from Yahoo Finance.
