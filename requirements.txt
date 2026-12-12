@@ -1,0 +1,10 @@
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
+matplotlib>=3.8
+yfinance>=0.2.40
+requests>=2.31
+pytest>=8.0
+starlette>=0.37
+uvicorn>=0.29
+nba_api>=1.5
